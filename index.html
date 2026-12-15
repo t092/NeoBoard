@@ -339,7 +339,7 @@
           </div>
           <div class="sound-ctl" id="sound-ctl">
             <button class="sound" id="sound" type="button"></button>
-            <input class="volume" id="volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="影片音量">
+            <input class="volume" id="volume" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="影片音量">
           </div>
         </div>
         <div class="meta">
@@ -358,7 +358,7 @@
      新增項目只要往陣列裡加一行；video 的 duration 會自動量測
      ──────────────────────────────────────────────── */
   const IMAGE_MS = 10000;          // 圖片停留時間
-  const VIDEO_VOLUME = 0.8;        // 影片預設音量（0 ~ 1）
+  const VIDEO_VOLUME = 0.5;        // 影片預設音量（0 ~ 1）
   const PLAYLIST = [
     { type: 'image', src: '1stjh.png',    alt: '福科校園', duration: IMAGE_MS },
     { type: 'video', src: 'campus_sdgs_final_edited.mp4', alt: '校園 SDGs 成果影片' },
