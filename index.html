@@ -206,32 +206,48 @@
     opacity:.92;
   }
 
-  /* 聲音開關（僅影片時顯示） */
-  .sound{
+  /* 聲音控制（僅影片時顯示） */
+  .sound-ctl{
     position:absolute;
     right:12px;
     bottom:14px;
     z-index:3;
     display:none;
     align-items:center;
-    gap:6px;
-    padding:6px 12px;
+    gap:10px;
+    padding:5px 12px;
     border:1px solid rgba(250,248,244,.55);
     border-radius:999px;
     background:rgba(42,42,40,.62);
     color:var(--paper);
+    backdrop-filter:blur(6px);
+    -webkit-backdrop-filter:blur(6px);
+  }
+  .sound-ctl.is-shown{display:inline-flex;}
+  .sound{
+    padding:0;
+    border:0;
+    background:none;
+    color:inherit;
     font-family:inherit;
     font-size:11px;
     letter-spacing:.14em;
     line-height:1.4;
+    white-space:nowrap;
     cursor:pointer;
-    backdrop-filter:blur(6px);
-    -webkit-backdrop-filter:blur(6px);
-    transition:background .25s;
   }
-  .sound:hover{background:rgba(42,42,40,.82);}
-  .sound:focus-visible{outline:1px solid var(--paper);outline-offset:3px;}
-  .sound.is-shown{display:inline-flex;}
+  .sound:hover{color:#fff;}
+  .sound:focus-visible,
+  .volume:focus-visible{outline:1px solid var(--paper);outline-offset:3px;}
+  .volume{
+    width:72px;
+    height:16px;
+    margin:0;
+    padding:0;
+    background:transparent;
+    cursor:pointer;
+    accent-color:var(--paper);
+  }
 
   /* 指示與計數 */
   .meta{
@@ -282,6 +298,7 @@
       max-width:none;
     }
     .frame{--stage-w:100%;}
+    .volume{width:60px;}
     .board-body{justify-content:flex-start;}
   }
 </style>
@@ -320,7 +337,10 @@
           <div class="stage" id="stage" aria-roledescription="輪播" aria-label="最新公告輪播">
             <div class="bar"><i id="bar-fill"></i></div>
           </div>
-          <button class="sound" id="sound" type="button"></button>
+          <div class="sound-ctl" id="sound-ctl">
+            <button class="sound" id="sound" type="button"></button>
+            <input class="volume" id="volume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="影片音量">
+          </div>
         </div>
         <div class="meta">
           <div class="dots" id="dots"></div>
@@ -338,6 +358,7 @@
      新增項目只要往陣列裡加一行；video 的 duration 會自動量測
      ──────────────────────────────────────────────── */
   const IMAGE_MS = 10000;          // 圖片停留時間
+  const VIDEO_VOLUME = 0.8;        // 影片預設音量（0 ~ 1）
   const PLAYLIST = [
     { type: 'image', src: '1stjh.png',    alt: '福科校園', duration: IMAGE_MS },
     { type: 'video', src: 'campus_sdgs_final_edited.mp4', alt: '校園 SDGs 成果影片' },
@@ -350,7 +371,9 @@
   const dots     = document.getElementById('dots');
   const curEl    = document.getElementById('cur-idx');
   const totEl    = document.getElementById('tot-idx');
+  const soundCtl = document.getElementById('sound-ctl');
   const soundBtn = document.getElementById('sound');
+  const volumeEl = document.getElementById('volume');
 
   const slides = [];      // { item, el }
   let idx = 0;
@@ -360,6 +383,9 @@
   let hiddenAt = 0;
   let looping = true;
   let wantSound = true;   // 訪客是否希望有聲（點過聲音開關後會記住）
+  let volume = VIDEO_VOLUME;
+  let lastVolume = VIDEO_VOLUME > 0 ? VIDEO_VOLUME : 0.8;
+  volumeEl.value = String(volume);
 
   const pad = n => String(n).padStart(2, '0');
   const total = PLAYLIST.length;
@@ -374,6 +400,7 @@
     if (item.type === 'video') {
       el = document.createElement('video');
       el.src = item.src;
+      el.volume = volume;
       el.playsInline = true;
       el.setAttribute('playsinline', '');
       el.setAttribute('webkit-playsinline', '');
@@ -405,11 +432,12 @@
     raf = 0;
   }
 
-  /* 聲音開關：影片時顯示，狀態跟著目前影片的 muted */
+  /* 聲音 UI：影片時顯示，狀態跟著目前影片的 muted / volume */
   function updateSoundUI() {
     const s = current;
     const isVideo = !!s && s.item.type === 'video';
-    soundBtn.classList.toggle('is-shown', isVideo);
+    soundCtl.classList.toggle('is-shown', isVideo);
+    volumeEl.value = String(volume);
     if (!isVideo) return;
     const muted = s.el.muted;
     soundBtn.textContent = muted ? '🔇 開啟聲音' : '🔊 關閉聲音';
@@ -428,7 +456,8 @@
     const el = s.el;
     if (!looping) return;
     if (restart) el.currentTime = 0;
-    el.muted = !wantSound;
+    el.volume = volume;
+    el.muted = !wantSound || volume <= 0;
     updateSoundUI();
     const pr = el.play();
     if (pr && typeof pr.catch === 'function') {
@@ -454,12 +483,40 @@
     if (!s || s.item.type !== 'video') return;
     const el = s.el;
     wantSound = el.muted;   // 目前靜音 → 開啟聲音
+    if (wantSound && volume === 0) {
+      volume = lastVolume;
+      volumeEl.value = String(volume);
+    }
+    el.volume = volume;
     el.muted = !wantSound;
     if (!el.muted) {
       const pr = el.play();
       if (pr && typeof pr.catch === 'function') pr.catch(() => {});
     }
     updateSoundUI();
+  });
+
+  /* 音量滑桿：調整後立即生效；拉到大於 0 會直接開聲 */
+  volumeEl.addEventListener('input', () => {
+    volume = Math.min(1, Math.max(0, Number(volumeEl.value) || 0));
+    if (volume > 0) lastVolume = volume;
+    slides.forEach(s => {
+      if (s && s.item.type === 'video') s.el.volume = volume;
+    });
+    const s = current;
+    if (s && s.item.type === 'video') {
+      const el = s.el;
+      if (volume > 0) {
+        wantSound = true;
+        el.muted = false;
+        const pr = el.play();
+        if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+      } else {
+        wantSound = false;
+        el.muted = true;
+      }
+      updateSoundUI();
+    }
   });
 
   /* 進度條：圖片用計時、影片用 currentTime */
