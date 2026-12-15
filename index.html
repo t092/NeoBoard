@@ -239,6 +239,8 @@
   .sound:hover{color:#fff;}
   .sound:focus-visible,
   .volume:focus-visible{outline:1px solid var(--paper);outline-offset:3px;}
+  .sound:disabled,
+  .volume:disabled{opacity:.55;cursor:not-allowed;}
   .volume{
     width:72px;
     height:16px;
@@ -359,6 +361,18 @@
      ──────────────────────────────────────────────── */
   const IMAGE_MS = 10000;          // 圖片停留時間
   const VIDEO_VOLUME = 0.5;        // 影片預設音量（0 ~ 1）
+
+  /* ────────────────────────────────────────────────
+     影片播音時段（全域設定，套用到 PLAYLIST 裡所有影片）
+     - playRanges：指定播音時段（HH:MM-HH:MM）；有填時，只有這些時段內才有聲音
+     - muteRanges：靜音時段（HH:MM-HH:MM）；優先權高於 playRanges
+     - 空陣列 = 不限制；可填多個時段；跨夜寫 22:00-07:00
+     - 時間以訪客裝置的本地時間為準
+     ──────────────────────────────────────────────── */
+  const AUDIO_SCHEDULE = {
+    playRanges: [],       // 例：['08:00-12:00', '13:00-16:00']
+    muteRanges: []        // 例：['12:00-13:00', '22:00-07:00']
+  };
   const PLAYLIST = [
     { type: 'image', src: '1stjh.png',    alt: '福科校園', duration: IMAGE_MS },
     { type: 'video', src: 'campus_sdgs_final_edited.mp4', alt: '校園 SDGs 成果影片' },
@@ -385,7 +399,48 @@
   let wantSound = true;   // 訪客是否希望有聲（點過聲音開關後會記住）
   let volume = VIDEO_VOLUME;
   let lastVolume = VIDEO_VOLUME > 0 ? VIDEO_VOLUME : 0.8;
+  let scheduleMuted = false;
   volumeEl.value = String(volume);
+
+  /* ── 播音時段計算 ───────────────────── */
+  function toMinutes(t) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(t).trim());
+    if (!m) return null;
+    const h = +m[1], mi = +m[2];
+    if (h > 24 || mi > 59 || (h === 24 && mi > 0)) return null;
+    return h * 60 + mi;
+  }
+
+  function parseRange(r) {
+    const parts = String(r).split(/[-~–—]/);
+    if (parts.length !== 2) return null;
+    const a = toMinutes(parts[0]);
+    const b = toMinutes(parts[1]);
+    if (a === null || b === null) return null;
+    return [a, b];
+  }
+
+  /* 是否落在時段內；結束 <= 開始 視為跨夜（如 22:00-07:00） */
+  function inRanges(ranges, nowMin) {
+    return ranges.some(r => {
+      const p = parseRange(r);
+      if (!p) return false;
+      const a = p[0], b = p[1];
+      if (a === b) return false;
+      return a < b ? (nowMin >= a && nowMin < b) : (nowMin >= a || nowMin < b);
+    });
+  }
+
+  function computeScheduleMuted() {
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    if (inRanges(AUDIO_SCHEDULE.muteRanges, nowMin)) return true;
+    if (AUDIO_SCHEDULE.playRanges.length &&
+        !inRanges(AUDIO_SCHEDULE.playRanges, nowMin)) return true;
+    return false;
+  }
+
+  scheduleMuted = computeScheduleMuted();
 
   const pad = n => String(n).padStart(2, '0');
   const total = PLAYLIST.length;
@@ -432,17 +487,55 @@
     raf = 0;
   }
 
-  /* 聲音 UI：影片時顯示，狀態跟著目前影片的 muted / volume */
+  /* 聲音 UI：影片時顯示，狀態跟著目前影片的 muted / volume / 播音時段 */
   function updateSoundUI() {
     const s = current;
     const isVideo = !!s && s.item.type === 'video';
     soundCtl.classList.toggle('is-shown', isVideo);
     volumeEl.value = String(volume);
+    volumeEl.disabled = scheduleMuted;
     if (!isVideo) return;
+    if (scheduleMuted) {
+      soundBtn.disabled = true;
+      soundBtn.textContent = '🔇 靜音時段';
+      soundBtn.setAttribute('aria-label', '目前為靜音時段');
+      soundBtn.setAttribute('aria-pressed', 'true');
+      return;
+    }
+    soundBtn.disabled = false;
     const muted = s.el.muted;
     soundBtn.textContent = muted ? '🔇 開啟聲音' : '🔊 關閉聲音';
     soundBtn.setAttribute('aria-label', muted ? '開啟聲音' : '關閉聲音');
     soundBtn.setAttribute('aria-pressed', muted ? 'false' : 'true');
+  }
+
+  /* 每 15 秒及切回分頁時檢查播音時段是否切換 */
+  function refreshSchedule() {
+    const next = computeScheduleMuted();
+    if (next === scheduleMuted) return;
+    scheduleMuted = next;
+    const s = current;
+    if (s && s.item.type === 'video') {
+      const el = s.el;
+      if (next) {
+        el.muted = true;
+      } else if (wantSound && volume > 0) {
+        el.muted = false;
+        if (!document.hidden) {
+          const pr = el.play();
+          if (pr && typeof pr.catch === 'function') {
+            pr.catch(() => {
+              // 自動播放被擋：維持靜音，讓訪客手動開聲
+              if (current === s) {
+                el.muted = true;
+                updateSoundUI();
+              }
+            });
+          }
+        }
+      }
+    }
+    updateSoundUI();
   }
 
   /* 影片播放：先試有聲；被瀏覽器攔截就退回靜音並顯示開聲按鈕 */
@@ -456,8 +549,9 @@
     const el = s.el;
     if (!looping) return;
     if (restart) el.currentTime = 0;
+    scheduleMuted = computeScheduleMuted();
     el.volume = volume;
-    el.muted = !wantSound || volume <= 0;
+    el.muted = !wantSound || volume <= 0 || scheduleMuted;
     updateSoundUI();
     const pr = el.play();
     if (pr && typeof pr.catch === 'function') {
@@ -480,7 +574,7 @@
 
   soundBtn.addEventListener('click', () => {
     const s = current;
-    if (!s || s.item.type !== 'video') return;
+    if (!s || s.item.type !== 'video' || scheduleMuted) return;
     const el = s.el;
     wantSound = el.muted;   // 目前靜音 → 開啟聲音
     if (wantSound && volume === 0) {
@@ -498,6 +592,7 @@
 
   /* 音量滑桿：調整後立即生效；拉到大於 0 會直接開聲 */
   volumeEl.addEventListener('input', () => {
+    if (scheduleMuted) { volumeEl.value = String(volume); return; }
     volume = Math.min(1, Math.max(0, Number(volumeEl.value) || 0));
     if (volume > 0) lastVolume = volume;
     slides.forEach(s => {
@@ -586,11 +681,14 @@
     looping = true;
     if (hiddenAt && s.item.type === 'image') startedAt += performance.now() - hiddenAt;
     hiddenAt = 0;
+    refreshSchedule();
     if (s.item.type === 'video') {
       startVideo(s, false);
     }
     raf = requestAnimationFrame(tick);
   });
+
+  setInterval(refreshSchedule, 15000);
 
   /* 指示點 */
   PLAYLIST.forEach((_, k) => {
