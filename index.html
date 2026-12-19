@@ -59,16 +59,6 @@
     letter-spacing:.18em;
   }
   .mark span{color:var(--sage);}
-  nav{
-    display:flex;
-    gap:28px;
-    font-size:13.5px;
-    letter-spacing:.1em;
-    color:var(--ink-soft);
-  }
-  nav a{color:inherit;text-decoration:none;transition:color .25s;}
-  nav a:hover{color:var(--sage-deep);}
-
 
   /* ── 上方橫幅（高度克制）──────────────── */
   .banner{
@@ -385,16 +375,17 @@
     muteRanges: []        // 靜音時段（選填，優先權高於 playRanges）
   };
   const PLAYLIST = [
-    { type: 'image', src: 'pic/1stjh.png',    alt: '福科校園', duration: IMAGE_MS },
+    { type: 'image', src: 'pic/1stjh.webp',    alt: '福科校園', duration: IMAGE_MS },
     { type: 'video', src: 'video/campus_sdgs_final_edited.mp4', alt: '校園 SDGs 成果影片' },
-    { type: 'image', src: 'pic/115IRR.png',   alt: '宣導圖片 115IRR', duration: IMAGE_MS },
+    { type: 'image', src: 'pic/115IRR.webp',   alt: '宣導圖片 115IRR', duration: IMAGE_MS },
     { type: 'video', src: 'video/ReJAA.mp4',  alt: '宣導影片 ReJAA' },
-    { type: 'image', src: 'pic/1160122.png',  alt: '宣導圖片 1160122', duration: IMAGE_MS },
+    { type: 'image', src: 'pic/1160122.webp',  alt: '宣導圖片 1160122', duration: IMAGE_MS },
     { type: 'video', src: 'video/RingSong8.mp4', alt: '宣導影片 RingSong8' }
   ];
 
   const stage    = document.getElementById('stage');
   const bar      = document.getElementById('bar-fill');
+  const barWrap  = stage.querySelector('.bar');
   const dots     = document.getElementById('dots');
   const curEl    = document.getElementById('cur-idx');
   const totEl    = document.getElementById('tot-idx');
@@ -413,6 +404,9 @@
   let volume = VIDEO_VOLUME;
   let lastVolume = VIDEO_VOLUME > 0 ? VIDEO_VOLUME : 0.8;
   let scheduleMuted = false;
+  let imageReady = false;  // 圖片載入完成後才開始計時
+  let fallbackTimer = 0;   // 影片無法播放時的替代計時器
+  let skipTimer = 0;       // 媒體讀取失敗時的跳過計時器
   volumeEl.value = String(volume);
 
   /* ── 播音時段計算 ───────────────────── */
@@ -459,10 +453,16 @@
   const total = PLAYLIST.length;
   totEl.textContent = pad(total);
 
+  if (!total) {
+    document.getElementById('board').hidden = true;
+    return;
+  }
+
   /* 建立（並快取）某一則的媒體元素 */
   function build(n) {
     if (slides[n]) return slides[n];
     const item = PLAYLIST[n];
+    const state = { item, el: null, broken: false };
     let el;
 
     if (item.type === 'video') {
@@ -472,27 +472,71 @@
       el.playsInline = true;
       el.setAttribute('playsinline', '');
       el.setAttribute('webkit-playsinline', '');
-      el.preload = 'auto';
+      // 先只抓 metadata，真正成為當前則時才改為 auto 下載
+      el.preload = 'metadata';
       el.setAttribute('aria-label', item.alt || '');
       // 影片播完 → 下一則（長度由實際播放決定）
       el.addEventListener('ended', () => {
-        if (current === slides[n]) advance();
+        clearFallbackTimer();
+        if (current === state) advance();
       });
-      // 讀不到檔案時，退回 10 秒以免卡住
+      // 開始播放就代表替代計時器不再需要
+      el.addEventListener('playing', () => {
+        if (current === state) clearFallbackTimer();
+      });
+      // 讀不到檔案時，短暫停留後跳過
       el.addEventListener('error', () => {
-        if (current === slides[n]) setTimeout(advance, 1000);
+        state.broken = true;
+        if (current === state) scheduleSkip(state);
       });
     } else {
       el = new Image();
       el.src = item.src;
       el.alt = item.alt || '';
       el.decoding = 'async';
+      el.addEventListener('load', () => {
+        if (current === state) armImage(state);
+      });
+      el.addEventListener('error', () => {
+        state.broken = true;
+        if (current === state) scheduleSkip(state);
+      });
     }
 
+    state.el = el;
     el.className = 'slide';
-    stage.insertBefore(el, stage.lastElementChild); // 插在進度條之前
-    slides[n] = { item, el };
-    return slides[n];
+    barWrap.before(el); // 插在進度條容器之前
+    slides[n] = state;
+    return state;
+  }
+
+  /* ── 計時器管理：換則、分頁隱藏時一律清除，避免舊計時器誤觸發 ── */
+  function clearFallbackTimer() {
+    if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = 0; }
+  }
+  function clearSkipTimer() {
+    if (skipTimer) { clearTimeout(skipTimer); skipTimer = 0; }
+  }
+  function clearTimers() {
+    clearFallbackTimer();
+    clearSkipTimer();
+  }
+
+  /* 媒體讀取失敗：停留 1 秒後跳過，觸發時仍確認是同一則 */
+  function scheduleSkip(state) {
+    clearSkipTimer();
+    if (document.hidden || current !== state) return;
+    skipTimer = setTimeout(() => {
+      skipTimer = 0;
+      if (current === state) advance();
+    }, 1000);
+  }
+
+  /* 圖片載入完成後才開始計時（分頁隱藏中完成時，延到回到前景才起算） */
+  function armImage(state) {
+    if (current !== state || state.item.type !== 'image' || state.broken) return;
+    imageReady = true;
+    startedAt = document.hidden && hiddenAt ? hiddenAt : performance.now();
   }
 
   function stopBar() {
@@ -553,9 +597,17 @@
 
   /* 影片播放：先試有聲；被瀏覽器攔截就退回靜音並顯示開聲按鈕 */
   function fallbackVideoTimer(s) {
-    // 無法播放（例如省電模式）：改用已知長度計時，時間到就換下一則
-    const d = isFinite(s.el.duration) && s.el.duration > 0 ? s.el.duration : IMAGE_MS / 1000;
-    setTimeout(() => { if (current === s) advance(); }, d * 1000 + 400);
+    // 無法播放（例如省電模式）：改用剩餘長度計時，時間到就換下一則
+    clearFallbackTimer();
+    if (document.hidden || current !== s) return;
+    const el = s.el;
+    const d = isFinite(el.duration) && el.duration > 0 ? el.duration : IMAGE_MS / 1000;
+    const played = isFinite(el.currentTime) ? el.currentTime : 0;
+    const remaining = Math.max(0, d - played);
+    fallbackTimer = setTimeout(() => {
+      fallbackTimer = 0;
+      if (current === s) advance();
+    }, remaining * 1000 + 400);
   }
 
   function startVideo(s, restart) {
@@ -569,7 +621,7 @@
     const pr = el.play();
     if (pr && typeof pr.catch === 'function') {
       pr.catch(() => {
-        if (current !== s) return;
+        if (current !== s || document.hidden) return;
         if (!el.muted) {
           // 有聲自動播放被攔截 → 先靜音播放，等訪客點「開啟聲音」
           el.muted = true;
@@ -636,7 +688,7 @@
     if (s.item.type === 'video') {
       const d = s.el.duration;
       p = d ? s.el.currentTime / d : 0;
-    } else {
+    } else if (imageReady) {
       const dur = s.item.duration || IMAGE_MS;
       p = (performance.now() - startedAt) / dur;
       if (p >= 1) { advance(); return; }
@@ -647,6 +699,9 @@
 
   function goTo(n) {
     stopBar();
+    clearTimers();
+    imageReady = false;
+    startedAt = 0;
 
     // 收起上一則
     if (current && current.item.type === 'video') current.el.pause();
@@ -666,11 +721,15 @@
     // 先備好下一則，縮短切換空窗
     build((idx + 1) % total);
 
-    startedAt = performance.now();
     updateSoundUI();
 
-    if (s.item.type === 'video') {
+    if (s.broken) {
+      scheduleSkip(s);
+    } else if (s.item.type === 'video') {
+      s.el.preload = 'auto';
       startVideo(s, true);
+    } else if (s.el.complete && s.el.naturalWidth > 0) {
+      armImage(s);
     }
 
     if (looping) raf = requestAnimationFrame(tick);
@@ -687,15 +746,20 @@
       hiddenAt = performance.now();
       looping = false;
       stopBar();
+      clearTimers();
       if (s.item.type === 'video') s.el.pause();
       return;
     }
 
     looping = true;
-    if (hiddenAt && s.item.type === 'image') startedAt += performance.now() - hiddenAt;
+    if (hiddenAt && s.item.type === 'image' && imageReady) {
+      startedAt += performance.now() - hiddenAt;
+    }
     hiddenAt = 0;
     refreshSchedule();
-    if (s.item.type === 'video') {
+    if (s.broken) {
+      scheduleSkip(s);
+    } else if (s.item.type === 'video') {
       startVideo(s, false);
     }
     raf = requestAnimationFrame(tick);
