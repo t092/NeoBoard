@@ -43,8 +43,8 @@ python tools/optimize_media.py --update-html
 
 ## 檢查規則
 
-- **圖片（`pic/`）**：必須 `.webp`、可解碼、尺寸 ≤ 1920×1080、檔案 ≤ 1 MB。非 16:9 僅警告不擋。
-- **影片（`video/`）**：`.mp4`、H.264 High@4.0、`yuv420p`、解析度 ≤ 1280×720、fps ≤ 30、AAC 48 kHz stereo、`+faststart`、總碼率約 ≤ 1 Mbps、單檔 ≤ 10 MB。無音軌會被擋。
+- **圖片（`pic/`）**：必須 `.webp`、可解碼、尺寸 ≤ 1920×1080、檔案 ≤ 1 MB。非 16:9 僅警告不擋（舞台使用 `object-fit: contain`，會留邊不裁切）。
+- **影片（`video/`）**：`.mp4`、H.264 High@4.0、`yuv420p`、解析度 ≤ 1280×720、fps ≤ 30、AAC 48 kHz stereo、`+faststart`、總碼率約 ≤ 1 Mbps、單檔 ≤ 10 MB（長影片依「碼率上限 × 時長」換算容許大小）。無音軌會被擋。
 - **`index.html`**：`src: '...'` 參照的檔案必須存在。
 - 規則有調整時，遞增 `tools/check_media.py` 的 `SPEC_VERSION`，所有記號會自動失效重驗。
 

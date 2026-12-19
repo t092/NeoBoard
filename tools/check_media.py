@@ -137,7 +137,7 @@ def check_image(path: Path) -> tuple[list[str], list[str]]:
     if w > om.IMAGE_MAX_W or h > om.IMAGE_MAX_H:
         issues.append(f'解析度 {w}x{h} 超過 {om.IMAGE_MAX_W}x{om.IMAGE_MAX_H}')
     if h and abs(w / h - 16 / 9) > 0.02:
-        warns.append(f'比例 {w}x{h} 非 16:9，顯示時可能被裁切')
+        warns.append(f'比例 {w}x{h} 非 16:9，contain 顯示時會留邊')
     return issues, warns
 
 

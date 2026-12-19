@@ -171,7 +171,7 @@
     inset:0;
     width:100%;
     height:100%;
-    object-fit:cover;
+    object-fit:contain;
     display:block;
     opacity:0;
     transition:opacity .8s ease;
@@ -271,9 +271,21 @@
   }
   .counter b{font-weight:500;color:var(--ink);letter-spacing:.12em;}
 
+  /* ── 夜間調暗遮罩（不攔截點擊）────────── */
+  .night-dim{
+    position:fixed;
+    inset:0;
+    z-index:9999;
+    background:#000;
+    opacity:0;
+    pointer-events:none;
+    transition:opacity 2s ease;
+  }
+
   @keyframes fade{from{opacity:0;}to{opacity:1;}}
   @media (prefers-reduced-motion:reduce){
     .banner{animation:none;}
+    .night-dim{transition:none;}
   }
 
   /* ── 響應式 ─────────────────────────── */
@@ -343,19 +355,23 @@
 
   </main>
 
+  <!-- 夜間調暗遮罩（不攔截點擊） -->
+  <div class="night-dim" id="night-dim" aria-hidden="true"></div>
+
 <script>
 (() => {
   /* ────────────────────────────────────────────────
-     輪播清單：圖片固定 10 秒；影片自動偵測長度、播放完畢才換
+     輪播清單：圖片固定 5 秒；影片自動偵測長度、播放完畢才換
      新增項目只要往陣列裡加一行；video 的 duration 會自動量測
      ──────────────────────────────────────────────── */
-  const IMAGE_MS = 10000;          // 圖片停留時間
+  const IMAGE_MS = 5000;           // 圖片停留時間
   const VIDEO_VOLUME = 0.5;        // 影片預設音量（0 ~ 1）
 
   /* ────────────────────────────────────────────────
      影片播音時段（全域設定，套用到 PLAYLIST 裡所有影片）
      - playRanges：指定播音時段（HH:MM-HH:MM）；有填時，只有這些時段內才有聲音
      - muteRanges：靜音時段（HH:MM-HH:MM）；優先權高於 playRanges
+     - muteDays：固定全日靜音日；0=週日、6=週六（空陣列 = 不限制）
      - 空陣列 = 不限制；可填多個時段；跨夜寫 22:00-07:00
      - 時間以訪客裝置的本地時間為準
      ──────────────────────────────────────────────── */
@@ -370,11 +386,28 @@
       '13:50-14:00',
       '14:45-14:55',
       '15:40-15:55',
-      '16:40-17:50'
+      '16:40-16:50'
     ],                   // 指定播音時段；其餘時間一律靜音
-    muteRanges: []        // 靜音時段（選填，優先權高於 playRanges）
+    muteRanges: ['16:50-08:00'], // 夜間靜音：16:50 後至隔日 08:00（優先權高於 playRanges）
+    muteDays: [0, 6]             // 週末全日靜音：0=週日、6=週六
+  };
+
+  /* ────────────────────────────────────────────────
+     夜間自動調暗（全頁半透明黑遮罩，模擬降低亮度；非硬體背光）
+     - ranges：調暗時段（HH:MM-HH:MM，可跨夜）；預設與夜間靜音時段相同
+     - opacity：遮罩不透明度 0~1（0.35 ≈ 調暗 35%）；ranges 空陣列或 opacity<=0 = 關閉
+     - 時間以訪客裝置的本地時間為準
+     ──────────────────────────────────────────────── */
+  const NIGHT_DIM = {
+    ranges: ['16:50-08:00'],
+    opacity: 0.35
   };
   const PLAYLIST = [
+    { type: 'image', src: 'pic/points_guide.webp',        alt: '看看你做的好事！集點指南', duration: IMAGE_MS },
+    { type: 'video', src: 'video/good_deeds_promo.mp4',   alt: '看看你做的好事 宣傳長片' },
+    { type: 'image', src: 'pic/claw_schedule.webp',       alt: '夾娃娃開放時間公告', duration: IMAGE_MS },
+    { type: 'video', src: 'video/good_deeds_main.mp4',    alt: '看看你做的好事 活動影片' },
+    { type: 'video', src: 'video/counseling_counterattack.mp4', alt: '重生之我在輔導室靠做好事逆襲' },
     { type: 'image', src: 'pic/1stjh.webp',    alt: '福科校園', duration: IMAGE_MS },
     { type: 'video', src: 'video/campus_sdgs_final_edited.mp4', alt: '校園 SDGs 成果影片' },
     { type: 'image', src: 'pic/115IRR.webp',   alt: '宣導圖片 115IRR', duration: IMAGE_MS },
@@ -392,6 +425,7 @@
   const soundCtl = document.getElementById('sound-ctl');
   const soundBtn = document.getElementById('sound');
   const volumeEl = document.getElementById('volume');
+  const nightDimEl = document.getElementById('night-dim');
 
   const slides = [];      // { item, el }
   let idx = 0;
@@ -440,11 +474,28 @@
 
   function computeScheduleMuted() {
     const now = new Date();
+    if ((AUDIO_SCHEDULE.muteDays || []).includes(now.getDay())) return true;
     const nowMin = now.getHours() * 60 + now.getMinutes();
     if (inRanges(AUDIO_SCHEDULE.muteRanges, nowMin)) return true;
     if (AUDIO_SCHEDULE.playRanges.length &&
         !inRanges(AUDIO_SCHEDULE.playRanges, nowMin)) return true;
     return false;
+  }
+
+  /* ── 夜間調暗計算 ───────────────────── */
+  let nightDimOn = false;
+  function computeNightDim() {
+    if (!NIGHT_DIM.ranges || !NIGHT_DIM.ranges.length || !(NIGHT_DIM.opacity > 0)) return false;
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    return inRanges(NIGHT_DIM.ranges, nowMin);
+  }
+
+  function refreshNightDim() {
+    const next = computeNightDim();
+    if (next === nightDimOn) return;
+    nightDimOn = next;
+    nightDimEl.style.opacity = next ? String(NIGHT_DIM.opacity) : '0';
   }
 
   scheduleMuted = computeScheduleMuted();
@@ -757,6 +808,7 @@
     }
     hiddenAt = 0;
     refreshSchedule();
+    refreshNightDim();
     if (s.broken) {
       scheduleSkip(s);
     } else if (s.item.type === 'video') {
@@ -765,7 +817,11 @@
     raf = requestAnimationFrame(tick);
   });
 
-  setInterval(refreshSchedule, 15000);
+  refreshNightDim();
+  setInterval(() => {
+    refreshSchedule();
+    refreshNightDim();
+  }, 15000);
 
   /* 指示點 */
   PLAYLIST.forEach((_, k) => {

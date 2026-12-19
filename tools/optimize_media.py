@@ -143,7 +143,7 @@ def process_image(path: Path, force: bool, dry_run: bool,
                 note_parts.append(f'縮放 {w}x{h} → {nw}x{nh}')
             ratio = w / h if h else 0
             if abs(ratio - 16 / 9) > 0.02:
-                note_parts.append(f'注意：比例 {w}x{h} 非 16:9，顯示時可能被裁切')
+                note_parts.append(f'注意：比例 {w}x{h} 非 16:9，contain 顯示時會留邊')
             if is_gif:
                 note_parts.append('GIF 僅取第一幀')
     except Exception as e:
@@ -273,15 +273,23 @@ def video_issues(info: dict, path: Path) -> list[str]:
     if total_br > VIDEO_TOTAL_BITRATE_MAX * VIDEO_TOTAL_BITRATE_TOLERANCE:
         issues.append(f'總碼率 {total_br // 1000} kbps 超過建議上限 1000 kbps')
     size = int(fmt.get('size') or path.stat().st_size)
-    if size > VIDEO_MAX_BYTES:
-        issues.append(f'檔案 {real_size(size)} 超過 10 MB')
+    # 長影片以「總碼率上限 × 容忍值 × 時長 / 8」換算容許大小（再加 5% 容器開銷），
+    # 否則 2–3 分鐘影片在 ≤1 Mbps 下不可能同時 ≤10 MB，會每次都被判定需重轉。
+    size_limit = VIDEO_MAX_BYTES
+    try:
+        duration = float(fmt.get('duration') or 0)
+    except (TypeError, ValueError):
+        duration = 0.0
+    if duration > 0:
+        size_limit = max(
+            VIDEO_MAX_BYTES,
+            int(duration * VIDEO_TOTAL_BITRATE_MAX * VIDEO_TOTAL_BITRATE_TOLERANCE / 8 * 1.05),
+        )
+    if size > size_limit:
+        issues.append(f'檔案 {human(size)} 超過上限 {human(size_limit)}（依時長與碼率換算）')
     if not has_faststart(path):
         issues.append('moov 不在檔案開頭（未做 faststart）')
     return issues
-
-
-def real_size(n: float) -> str:
-    return human(n)
 
 
 def verify_video_output(info: dict, path: Path) -> list[str]:
