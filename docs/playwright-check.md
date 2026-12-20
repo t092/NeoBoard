@@ -49,12 +49,12 @@ async function freezeNow(iso) {
 }
 await freezeNow('2026-01-05T08:15:00'); // 週一 08:15：在 08:10-08:20 播音時段內
 
-// 1. 指示點數量 = 清單長度（目前 12 則）
+// 1. 指示點數量 = 清單長度（目前 13 則）
 const dots = page.locator('#dots button');
-assert.equal(await dots.count(), 12);
+assert.equal(await dots.count(), 13);
 
 // 2. 逐則切換，確認媒體存在且影片可播放
-for (let i = 0; i < 12; i++) {
+for (let i = 0; i < 13; i++) {
   await dots.nth(i).click();
   await page.waitForTimeout(1200);
   const active = page.locator('#stage .slide.is-active');
