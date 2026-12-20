@@ -166,6 +166,9 @@
     background:var(--paper-2);
     border:1px solid var(--line);
   }
+  /* 進場條件：預設完全不畫（visibility:hidden），媒體「已就緒」才加 .is-ready
+     與 .is-active 淡入，避免慢網路／低階裝置在載入或解碼期間閃出破圖、alt 文字或空白方塊。
+     .is-ready 的 visibility 立即生效；移除 .is-ready 時延遲 0.8s 才隱藏，讓淡出完整跑完。 */
   .stage .slide{
     position:absolute;
     inset:0;
@@ -174,9 +177,15 @@
     object-fit:contain;
     display:block;
     opacity:0;
-    transition:opacity .8s ease;
+    visibility:hidden;
+    transition:opacity .8s ease, visibility 0s linear .8s;
+  }
+  .stage .slide.is-ready{
+    visibility:visible;
+    transition:opacity .8s ease, visibility 0s linear;
   }
   .stage .slide.is-active{opacity:1;}
+  .stage .slide.is-broken{display:none;}
 
   /* 進度條 */
   .bar{
@@ -255,6 +264,7 @@
   }
   .dots{display:flex;gap:8px;}
   .dots button{
+    position:relative;
     width:26px;
     height:2px;
     padding:0;
@@ -263,6 +273,16 @@
     cursor:pointer;
     transition:background .3s;
   }
+  /* 擴大點擊熱區：視覺仍為 26×2px，可點高度 24px */
+  .dots button::before{
+    content:"";
+    position:absolute;
+    left:0;
+    right:0;
+    top:50%;
+    height:24px;
+    transform:translateY(-50%);
+  }
   .dots button:hover{background:var(--ink-soft);}
   .dots button[aria-current="true"]{background:var(--sage-deep);}
   .dots button:focus-visible{
@@ -270,6 +290,21 @@
     outline-offset:3px;
   }
   .counter b{font-weight:500;color:var(--ink);letter-spacing:.12em;}
+
+  /* 暫停／播放按鈕 */
+  .pause{
+    padding:0;
+    border:0;
+    background:none;
+    color:var(--ink-soft);
+    font-family:inherit;
+    font-size:11px;
+    letter-spacing:.2em;
+    line-height:1.4;
+    cursor:pointer;
+  }
+  .pause:hover{color:var(--ink);}
+  .pause:focus-visible{outline:1px solid var(--sage-deep);outline-offset:3px;}
 
   /* ── 夜間調暗遮罩（不攔截點擊）────────── */
   .night-dim{
@@ -338,7 +373,7 @@
 
       <div class="board-body" id="board-body">
         <div class="frame">
-          <div class="stage" id="stage" aria-roledescription="輪播" aria-label="最新公告輪播">
+          <div class="stage" id="stage" role="region" aria-roledescription="輪播" aria-label="最新公告輪播">
             <div class="bar"><i id="bar-fill"></i></div>
           </div>
           <div class="sound-ctl" id="sound-ctl">
@@ -348,6 +383,7 @@
         </div>
         <div class="meta">
           <div class="dots" id="dots"></div>
+          <button class="pause" id="pause" type="button" aria-label="暫停輪播" aria-pressed="false">⏸ 暫停</button>
           <span class="counter"><b id="cur-idx">01</b> / <span id="tot-idx">01</span></span>
         </div>
       </div>
@@ -366,6 +402,8 @@
      ──────────────────────────────────────────────── */
   const IMAGE_MS = 5000;           // 圖片停留時間
   const VIDEO_VOLUME = 0.5;        // 影片預設音量（0 ~ 1）
+  const READY_TIMEOUT_MS = 12000;  // 等媒體就緒（圖片載入+解碼／影片第一幀）的最長時間
+                                   // 超時仍沒就緒就跳過該則，過程中不顯示破圖或空白（見 showSlide）
 
   /* ────────────────────────────────────────────────
      影片播音時段（全域設定，套用到 PLAYLIST 裡所有影片）
@@ -403,17 +441,18 @@
     opacity: 0.35
   };
   const PLAYLIST = [
-    { type: 'image', src: 'pic/points_guide.webp',        alt: '看看你做的好事！集點指南', duration: IMAGE_MS },
-    { type: 'video', src: 'video/good_deeds_promo.mp4',   alt: '看看你做的好事 宣傳長片' },
-    { type: 'image', src: 'pic/claw_schedule.webp',       alt: '夾娃娃開放時間公告', duration: IMAGE_MS },
-    { type: 'video', src: 'video/good_deeds_main.mp4',    alt: '看看你做的好事 活動影片' },
-    { type: 'video', src: 'video/counseling_counterattack.mp4', alt: '重生之我在輔導室靠做好事逆襲' },
-    { type: 'image', src: 'pic/1stjh.webp',    alt: '福科校園', duration: IMAGE_MS },
-    { type: 'video', src: 'video/campus_sdgs_final_edited.mp4', alt: '校園 SDGs 成果影片' },
-    { type: 'image', src: 'pic/115IRR.webp',   alt: '宣導圖片 115IRR', duration: IMAGE_MS },
-    { type: 'video', src: 'video/ReJAA.mp4',  alt: '宣導影片 ReJAA' },
-    { type: 'image', src: 'pic/1160122.webp',  alt: '宣導圖片 1160122', duration: IMAGE_MS },
-    { type: 'video', src: 'video/RingSong8.mp4', alt: '宣導影片 RingSong8' }
+    { type: 'image', src: 'pic/points_guide.webp?v=0b32759e', alt: '看看你做的好事！集點指南', duration: IMAGE_MS },
+    { type: 'video', src: 'video/good_deeds_promo.mp4?v=5f32b9d2', alt: '看看你做的好事 宣傳長片', poster: 'pic/good_deeds_promo_poster.webp?v=b00dac55' },
+    { type: 'image', src: 'pic/claw_schedule.webp?v=d52a3c25', alt: '夾娃娃開放時間公告', duration: IMAGE_MS },
+    { type: 'video', src: 'video/good_deeds_main.mp4?v=e6d9f46d', alt: '看看你做的好事 活動影片', poster: 'pic/good_deeds_main_poster.webp?v=a0d5604d' },
+    { type: 'video', src: 'video/counseling_counterattack.mp4?v=abcfd765', alt: '重生之我在輔導室靠做好事逆襲', poster: 'pic/counseling_counterattack_poster.webp?v=8fda2b93' },
+    { type: 'image', src: 'pic/1stjh.webp?v=85665bd2', alt: '福科校園', duration: IMAGE_MS },
+    { type: 'video', src: 'video/WAWA.mp4?v=c77a3186', alt: '宣導影片 WAWA', poster: 'pic/WAWA_poster.webp?v=635c206d' },
+    { type: 'image', src: 'pic/115IRR2.webp?v=204cf01d', alt: '宣導圖片 115IRR2', duration: IMAGE_MS },
+    { type: 'video', src: 'video/MeowLuckyCat.mp4?v=04ce4da6', alt: '宣導影片 MeowLuckyCat', poster: 'pic/MeowLuckyCat_poster.webp?v=5dd90925' },
+    { type: 'image', src: 'pic/1160122.webp?v=60b74f8c', alt: '宣導圖片 1160122', duration: IMAGE_MS },
+    { type: 'video', src: 'video/RingSong8.mp4?v=7ef53ddb', alt: '宣導影片 RingSong8', poster: 'pic/RingSong8_poster.webp?v=2d2b0c7a' },
+    { type: 'image', src: 'pic/LuckyCat.webp?v=8a012557', alt: '宣導圖片 LuckyCat', duration: IMAGE_MS }
   ];
 
   const stage    = document.getElementById('stage');
@@ -426,6 +465,7 @@
   const soundBtn = document.getElementById('sound');
   const volumeEl = document.getElementById('volume');
   const nightDimEl = document.getElementById('night-dim');
+  const pauseBtn = document.getElementById('pause');
 
   const slides = [];      // { item, el }
   let idx = 0;
@@ -438,9 +478,12 @@
   let volume = VIDEO_VOLUME;
   let lastVolume = VIDEO_VOLUME > 0 ? VIDEO_VOLUME : 0.8;
   let scheduleMuted = false;
+  let userPaused = false;  // 訪客按了暫停
+  let pausedAt = 0;        // 按下暫停的時間（performance.now()）
   let imageReady = false;  // 圖片載入完成後才開始計時
   let fallbackTimer = 0;   // 影片無法播放時的替代計時器
   let skipTimer = 0;       // 媒體讀取失敗時的跳過計時器
+  let readyTimer = 0;      // 等媒體就緒（圖片解碼／影片第一幀）的超時計時器
   volumeEl.value = String(volume);
 
   /* ── 播音時段計算 ───────────────────── */
@@ -513,12 +556,13 @@
   function build(n) {
     if (slides[n]) return slides[n];
     const item = PLAYLIST[n];
-    const state = { item, el: null, broken: false };
+    const state = { item, el: null, broken: false, revealed: false };
     let el;
 
     if (item.type === 'video') {
       el = document.createElement('video');
       el.src = item.src;
+      if (item.poster) el.poster = item.poster;   // 首幀海報，載入期間覆蓋空白
       el.volume = volume;
       el.playsInline = true;
       el.setAttribute('playsinline', '');
@@ -531,15 +575,16 @@
         clearFallbackTimer();
         if (current === state) advance();
       });
-      // 開始播放就代表替代計時器不再需要
+      // 第一幀資料到位（或開始播放）才把影片淡入，避免黑塊／破圖感
+      el.addEventListener('loadeddata', () => {
+        if (current === state) showSlide(state);
+      });
       el.addEventListener('playing', () => {
-        if (current === state) clearFallbackTimer();
+        clearFallbackTimer();
+        if (current === state) showSlide(state);
       });
-      // 讀不到檔案時，短暫停留後跳過
-      el.addEventListener('error', () => {
-        state.broken = true;
-        if (current === state) scheduleSkip(state);
-      });
+      // 讀不到檔案：立刻隱藏（不顯示破圖），1 秒後跳過
+      el.addEventListener('error', () => markBroken(state));
     } else {
       el = new Image();
       el.src = item.src;
@@ -548,10 +593,7 @@
       el.addEventListener('load', () => {
         if (current === state) armImage(state);
       });
-      el.addEventListener('error', () => {
-        state.broken = true;
-        if (current === state) scheduleSkip(state);
-      });
+      el.addEventListener('error', () => markBroken(state));
     }
 
     state.el = el;
@@ -568,9 +610,64 @@
   function clearSkipTimer() {
     if (skipTimer) { clearTimeout(skipTimer); skipTimer = 0; }
   }
+  function clearReadyTimer() {
+    if (readyTimer) { clearTimeout(readyTimer); readyTimer = 0; }
+  }
   function clearTimers() {
     clearFallbackTimer();
     clearSkipTimer();
+    clearReadyTimer();
+  }
+
+  /* 媒體出錯：立刻隱藏（不讓破圖/alt 文字留在畫面上），當前則 1 秒後跳過 */
+  function markBroken(state) {
+    state.broken = true;
+    state.el.classList.remove('is-active', 'is-ready');
+    state.el.classList.add('is-broken');
+    if (current === state) {
+      clearReadyTimer();
+      scheduleSkip(state);
+    }
+  }
+
+  /* 等就緒超時：不顯示破圖，直接安排跳過；暫停中則延後再等 */
+  function armReadyTimeout(state) {
+    clearReadyTimer();
+    readyTimer = setTimeout(() => {
+      readyTimer = 0;
+      if (current !== state || state.revealed) return;
+      if (userPaused) { armReadyTimeout(state); return; }
+      scheduleSkip(state);
+    }, READY_TIMEOUT_MS);
+  }
+
+  /* 新畫面就緒才揭露：其他還在畫面上的元素淡出，本則淡入並開始計時 */
+  function showSlide(state) {
+    if (current !== state || state.broken || state.revealed) return;
+    state.revealed = true;
+    clearReadyTimer();
+    clearSkipTimer();
+    const el = state.el;
+    slides.forEach(s => {
+      if (!s || s === state) return;
+      if (s.el.classList.contains('is-active')) {
+        s.el.classList.remove('is-active');
+        setTimeout(() => {
+          if (!s.el.classList.contains('is-active')) s.el.classList.remove('is-ready');
+        }, 850);
+      }
+    });
+    if (!el.classList.contains('is-active')) {
+      el.classList.add('is-ready');
+      void el.offsetWidth;   // 強制 reflow，讓 opacity 確實由 0 開始過場
+      el.classList.add('is-active');
+    }
+    if (state.item.type === 'image') {
+      imageReady = true;
+      startedAt = performance.now();
+      if (userPaused) pausedAt = startedAt;
+    }
+    updateSoundUI();
   }
 
   /* 媒體讀取失敗：停留 1 秒後跳過，觸發時仍確認是同一則 */
@@ -583,11 +680,20 @@
     }, 1000);
   }
 
-  /* 圖片載入完成後才開始計時（分頁隱藏中完成時，延到回到前景才起算） */
+  /* 圖片：等 decode() 完成（真正可繪製）才 showSlide；舊瀏覽器退回 load 後直接揭露 */
   function armImage(state) {
     if (current !== state || state.item.type !== 'image' || state.broken) return;
-    imageReady = true;
-    startedAt = document.hidden && hiddenAt ? hiddenAt : performance.now();
+    const el = state.el;
+    const finish = () => {
+      if (current !== state || state.broken || state.revealed) return;
+      if (!el.complete || el.naturalWidth <= 0) { markBroken(state); return; }
+      showSlide(state);
+    };
+    if (typeof el.decode === 'function') {
+      el.decode().then(finish, finish);
+    } else {
+      finish();
+    }
   }
 
   function stopBar() {
@@ -598,7 +704,7 @@
   /* 聲音 UI：影片時顯示，狀態跟著目前影片的 muted / volume / 播音時段 */
   function updateSoundUI() {
     const s = current;
-    const isVideo = !!s && s.item.type === 'video';
+    const isVideo = !!s && s.item.type === 'video' && s.revealed;
     soundCtl.classList.toggle('is-shown', isVideo);
     volumeEl.value = String(volume);
     volumeEl.disabled = scheduleMuted;
@@ -629,7 +735,7 @@
         el.muted = true;
       } else if (wantSound && volume > 0) {
         el.muted = false;
-        if (!document.hidden) {
+        if (!document.hidden && looping) {
           const pr = el.play();
           if (pr && typeof pr.catch === 'function') {
             pr.catch(() => {
@@ -699,7 +805,7 @@
     }
     el.volume = volume;
     el.muted = !wantSound;
-    if (!el.muted) {
+    if (!el.muted && looping) {
       const pr = el.play();
       if (pr && typeof pr.catch === 'function') pr.catch(() => {});
     }
@@ -720,8 +826,10 @@
       if (volume > 0) {
         wantSound = true;
         el.muted = false;
-        const pr = el.play();
-        if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+        if (looping) {
+          const pr = el.play();
+          if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+        }
       } else {
         wantSound = false;
         el.muted = true;
@@ -753,15 +861,17 @@
     clearTimers();
     imageReady = false;
     startedAt = 0;
+    if (userPaused) pausedAt = performance.now();
 
-    // 收起上一則
+    // 舊畫面先留在舞台上（不立刻移除 .is-active），等新畫面就緒才交叉淡入；
+    // 期間若新媒體載入慢或失敗，觀眾看到的是舊畫面，不會是破圖或空白。
     if (current && current.item.type === 'video') current.el.pause();
-    if (current) current.el.classList.remove('is-active');
 
     idx = (n + total) % total;
     const s = build(idx);
+    // 換到別的項目時，舊項目的 revealed 要清掉；之後再回到它才會重新走「就緒才揭露」流程
+    if (current && current !== s) current.revealed = false;
     current = s;
-    s.el.classList.add('is-active');
 
     bar.style.transform = 'scaleX(0)';
     curEl.textContent = pad(idx + 1);
@@ -778,15 +888,71 @@
       scheduleSkip(s);
     } else if (s.item.type === 'video') {
       s.el.preload = 'auto';
+      armReadyTimeout(s);
       startVideo(s, true);
-    } else if (s.el.complete && s.el.naturalWidth > 0) {
-      armImage(s);
+      // 快取命中（readyState ≥ 2）就直接揭露首幀
+      if (s.el.readyState >= 2) showSlide(s);
+    } else if (s.revealed) {
+      // 同一則重新播放（例如連點同一指示點）：維持可見，重新計時
+      imageReady = true;
+      startedAt = performance.now();
+      if (userPaused) pausedAt = startedAt;
+    } else {
+      armReadyTimeout(s);
+      if (s.el.complete && s.el.naturalWidth > 0) armImage(s);
     }
 
     if (looping) raf = requestAnimationFrame(tick);
   }
 
   function advance() { goTo(idx + 1); }
+
+  /* ── 暫停／播放（訪客手動）──────────────── */
+  function updatePauseUI() {
+    pauseBtn.textContent = userPaused ? '▶ 播放' : '⏸ 暫停';
+    pauseBtn.setAttribute('aria-label', userPaused ? '繼續播放輪播' : '暫停輪播');
+    pauseBtn.setAttribute('aria-pressed', userPaused ? 'true' : 'false');
+  }
+
+  function setPaused(next) {
+    const s = current;
+    if (!s || userPaused === next) return;
+    userPaused = next;
+    if (next) {
+      looping = false;
+      stopBar();
+      clearTimers();
+      pausedAt = performance.now();
+      if (s.item.type === 'video') s.el.pause();
+    } else {
+      const back = pausedAt ? performance.now() - pausedAt : 0;
+      pausedAt = 0;
+      if (!document.hidden) {
+        looping = true;
+        if (s.item.type === 'image' && imageReady) startedAt += back;
+        refreshSchedule();
+        refreshNightDim();
+        if (s.broken) {
+          scheduleSkip(s);
+        } else if (s.item.type === 'video') {
+          startVideo(s, false);
+        }
+        raf = requestAnimationFrame(tick);
+      }
+    }
+    updatePauseUI();
+  }
+
+  pauseBtn.addEventListener('click', () => setPaused(!userPaused));
+
+  /* 鍵盤左右鍵切換公告（音量滑桿等輸入元素聚焦時不攔截） */
+  document.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(idx - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); goTo(idx + 1); }
+  });
 
   /* 分頁切到背景時暫停，回來後接續 */
   document.addEventListener('visibilitychange', () => {
@@ -802,6 +968,14 @@
       return;
     }
 
+    if (userPaused) {
+      hiddenAt = 0;
+      refreshSchedule();
+      refreshNightDim();
+      if (!s.revealed) armReadyTimeout(s);
+      return;
+    }
+
     looping = true;
     if (hiddenAt && s.item.type === 'image' && imageReady) {
       startedAt += performance.now() - hiddenAt;
@@ -814,6 +988,7 @@
     } else if (s.item.type === 'video') {
       startVideo(s, false);
     }
+    if (!s.revealed && !s.broken) armReadyTimeout(s);
     raf = requestAnimationFrame(tick);
   });
 

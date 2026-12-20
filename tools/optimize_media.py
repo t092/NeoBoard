@@ -423,8 +423,9 @@ def warn_missing_html_refs() -> None:
     if not html.exists():
         return
     text = html.read_text(encoding='utf-8')
-    refs = re.findall(r"src:\s*'([^']+)'", text)
-    missing = [r for r in refs if not (ROOT / r).exists()]
+    refs = re.findall(r"(?:src|poster):\s*'([^']+)'", text)
+    missing = [r for r in refs
+               if not (ROOT / r.split('?', 1)[0].split('#', 1)[0]).exists()]
     for m in missing:
         print(f'[警告] index.html 參照的檔案不存在：{m}（若剛轉檔，請加 --update-html 或手動更新）')
 

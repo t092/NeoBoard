@@ -1,5 +1,5 @@
 #!/bin/sh
-# 福科輔導室：git push 前自動檢查 pic/ 與 video/ 媒體素材
+# 福科輔導室：git push 前自動檢查 pic/ 與 video/ 媒體素材、文件連結
 # 安裝：python tools/install_hook.py（設定 core.hooksPath = tools/githooks）
 # 略過檢查：git push --no-verify（不建議）
 
@@ -20,7 +20,9 @@ if [ -z "$PY" ]; then
 fi
 
 if [ "$PY" = "py" ]; then
-  py -3 tools/check_media.py --pre-push
+  py -3 tools/check_media.py --pre-push || exit 1
+  py -3 tools/check_docs.py --pre-push || exit 1
 else
-  "$PY" tools/check_media.py --pre-push
+  "$PY" tools/check_media.py --pre-push || exit 1
+  "$PY" tools/check_docs.py --pre-push || exit 1
 fi

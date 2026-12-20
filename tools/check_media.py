@@ -8,7 +8,7 @@
   圖片：必須是 WebP、可解碼、尺寸 ≤ 1920x1080、檔案 ≤ 1 MB
   影片：MP4 / H.264 / yuv420p / ≤ 1280x720 / fps ≤ 30 /
         AAC 48 kHz stereo / +faststart / 總碼率與單檔大小符合建議
-  另外檢查 index.html 的 PLAYLIST 是否參照到不存在的檔案
+  另外檢查 index.html 的 PLAYLIST（src 與 poster）是否參照到不存在的檔案
 
 通過檢查的檔案會在 `.git/media-check-pass.json` 留下記號（SHA-256 內容雜湊），
 下次檢查時只要檔案內容沒變就會跳過，不重複驗證；檔案一改動就會重新檢查。
@@ -162,12 +162,13 @@ def check_index_refs() -> list[str]:
     if not html.exists():
         return []
     text = html.read_text(encoding='utf-8')
-    refs = re.findall(r"src:\s*['\"]([^'\"]+)['\"]", text)
+    refs = re.findall(r"(?:src|poster):\s*['\"]([^'\"]+)['\"]", text)
     problems: list[str] = []
     for r in refs:
         if '://' in r or r.startswith('data:'):
             continue
-        if not (ROOT / r).exists():
+        rel = r.split('?', 1)[0].split('#', 1)[0]
+        if not (ROOT / rel).exists():
             problems.append(f'index.html 參照的檔案不存在：{r}')
     return problems
 

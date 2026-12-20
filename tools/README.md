@@ -5,8 +5,11 @@
 | 檔案 | 用途 |
 |---|---|
 | `optimize_media.py` | 圖片轉 WebP、影片依指南規格壓縮（就地更新） |
+
+> 影片海報（`pic/*_poster.webp`）目前以 ffmpeg 手動產生：`ffmpeg -y -ss 0.5 -i video/x.mp4 -frames:v 1 -c:v libwebp -quality 80 pic/x_poster.webp`；產生後記得更新 `PLAYLIST[].poster` 的 `?v=`。
 | `check_media.py` | 檢查 `pic/`、`video/` 與 `index.html` 參照是否符合規格 |
-| `githooks/pre-push` | git pre-push hook，push 前自動呼叫 `check_media.py` |
+| `check_docs.py` | 檢查 Markdown 文件的相對連結與行內路徑參照 |
+| `githooks/pre-push` | git pre-push hook，push 前自動呼叫 `check_media.py` 與 `check_docs.py` |
 | `install_hook.py` | 一行設定 `git config core.hooksPath tools/githooks` |
 
 > 所有指令都在**專案根目錄**執行；腳本會自動以 `tools/` 的上一層作為專案根目錄，找 `pic/`、`video/`、`index.html`。
@@ -30,6 +33,9 @@ python tools/check_media.py
 # 忽略通過記號，全部重新檢查
 python tools/check_media.py --force
 
+# 只檢查文件連結與參照
+python tools/check_docs.py
+
 # 自動轉檔／壓縮（先看預計動作可用 --dry-run）
 python tools/optimize_media.py --dry-run
 python tools/optimize_media.py
@@ -45,7 +51,8 @@ python tools/optimize_media.py --update-html
 
 - **圖片（`pic/`）**：必須 `.webp`、可解碼、尺寸 ≤ 1920×1080、檔案 ≤ 1 MB。非 16:9 僅警告不擋（舞台使用 `object-fit: contain`，會留邊不裁切）。
 - **影片（`video/`）**：`.mp4`、H.264 High@4.0、`yuv420p`、解析度 ≤ 1280×720、fps ≤ 30、AAC 48 kHz stereo、`+faststart`、總碼率約 ≤ 1 Mbps、單檔 ≤ 10 MB（長影片依「碼率上限 × 時長」換算容許大小）。無音軌會被擋。
-- **`index.html`**：`src: '...'` 參照的檔案必須存在。
+- **`index.html`**：`src: '...'` 與影片 `poster: '...'` 參照的檔案必須存在（`?v=` 查詢字串會被忽略）。
+- **文件（`check_docs.py`）**：根目錄與 `docs/` 的 Markdown 相對連結、行內 `docs/…`／`tools/…`／`pic/…`／`video/…` 路徑必須存在；主文件不得再內嵌整份 `index.html` 原始碼。
 - 規則有調整時，遞增 `tools/check_media.py` 的 `SPEC_VERSION`，所有記號會自動失效重驗。
 
 ## 「通過記號」怎麼運作
