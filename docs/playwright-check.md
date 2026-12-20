@@ -25,6 +25,11 @@ python -m http.server 8765
 內容同 [`playwright-check.mjs`](playwright-check.mjs)（複製到專案根目錄執行即可，`BASE` 預設 `http://localhost:8765/index.html`）：
 
 ```js
+// 福科輔導室公告輪播 — Playwright 最小驗證腳本
+// 用法：另開終端機 `python -m http.server 8765`，再執行 `node playwright-check.mjs`
+// 需先 `npm i -D playwright` 與 `npx playwright install chromium`
+// 說明文件：docs/playwright-check.md
+
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 
@@ -37,8 +42,8 @@ await page.goto(BASE);
 
 // 0. 固定時間到「週一 08:15」（播音時段內、非週末），讓時段相關測試可重現
 //    需在 page.goto 之前呼叫（page.addInitScript 只影響之後的載入）
-async function freezeNow(iso) {
-  await page.addInitScript((t) => {
+async function freezeNow(targetPage, iso) {
+  await targetPage.addInitScript((t) => {
     const Real = Date;
     class FakeDate extends Real {
       constructor(...a) { if (a.length) { super(...a); } else { super(t); } }
@@ -47,7 +52,7 @@ async function freezeNow(iso) {
     window.Date = FakeDate;
   }, iso);
 }
-await freezeNow('2026-01-05T08:15:00'); // 週一 08:15：在 08:10-08:20 播音時段內
+await freezeNow(page, '2026-01-05T08:15:00'); // 週一 08:15：在 08:10-08:20 播音時段內
 
 // 1. 指示點數量 = 清單長度（目前 13 則）
 const dots = page.locator('#dots button');
@@ -105,9 +110,31 @@ assert.equal(await video.evaluate(el => el.paused), false, '續播後影片應�
 
 // 鍵盤左右鍵切換
 await page.locator('body').press('ArrowRight');
-assert.match(await page.locator('#cur-idx').textContent(), /^0[1-9]|^1[01]$/);
+assert.match(await page.locator('#cur-idx').textContent(), /^(0[1-9]|1[0-3])$/);
 
 assert.deepEqual(errors, []);
+
+// 4. 特殊日期額外靜音（2026-12-23 / 2026-12-24）：
+//    點第 2 則（影片）後，volume 滑桿的 disabled 即等於 scheduleMuted
+async function scheduleMutedAt(iso) {
+  const p = await browser.newPage();
+  await freezeNow(p, iso);
+  await p.goto(BASE);
+  await p.locator('#dots button').nth(1).click();
+  return await p.locator('#volume').evaluate(el => el.disabled);
+}
+const specialCases = [
+  ['2026-12-23T09:10:00', true,  '12/23 上午原播音時段 → 靜音'],
+  ['2026-12-23T12:20:00', false, '12/23 中午 12:15-12:30 → 可播'],
+  ['2026-12-23T14:50:00', true,  '12/23 下午原播音時段 → 靜音'],
+  ['2026-12-24T10:00:00', true,  '12/24 11:45 前 → 靜音'],
+  ['2026-12-24T11:52:00', false, '12/24 11:50-11:55 → 可播'],
+  ['2026-12-24T12:20:00', false, '12/24 12:15-12:30 → 可播'],
+  ['2026-12-25T09:10:00', false, '12/25 一般日 → 可播']
+];
+for (const [iso, expected, label] of specialCases) {
+  assert.equal(await scheduleMutedAt(iso), expected, label);
+}
 await browser.close();
 console.log('ALL OK');
 ```
@@ -124,6 +151,22 @@ node playwright-check.mjs
 
 - 換測試日：改 `freezeNow('...')` 的 ISO 時間即可（例如週六測 `muteDays`）。
 - `addInitScript` 只影響之後的載入，必須在 `page.goto()` 之前呼叫。
+
+## 特殊日期額外靜音（2026-12-23 / 2026-12-24）
+
+腳本第 4 段以 `freezeNow(p, iso)` 開新頁並固定在指定時間，驗證 `#volume.disabled === scheduleMuted`：
+
+| 時間（本地） | 預期 | 原因 |
+|---|---|---|
+| `2026-12-23T09:10` | 靜音 | 考試日只有中午可出聲，上午原播音時段被收緊 |
+| `2026-12-23T12:20` | 可播 | `12:15-12:30` 落在「中午 `12:00-13:00`」與原時間表的交集內 |
+| `2026-12-23T14:50` | 靜音 | 非中午 |
+| `2026-12-24T10:00` | 靜音 | `00:00-11:45` 額外靜音 |
+| `2026-12-24T11:52` | 可播 | 11:45 後依原時間表，`11:50-11:55` 可出聲 |
+| `2026-12-24T12:20` | 可播 | 原中午時段 |
+| `2026-12-25T09:10` | 可播 | 一般日，特殊日期不生效 |
+
+> `SPECIAL_DATES` 為指定年份（2026）；2027 年起同日不再生效。`NIGHT_DIM` 夜間調暗不受特殊日期影響。
 
 ## 測播音時段的其他方法（不需改原始檔）
 

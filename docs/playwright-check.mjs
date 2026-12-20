@@ -15,8 +15,8 @@ await page.goto(BASE);
 
 // 0. 固定時間到「週一 08:15」（播音時段內、非週末），讓時段相關測試可重現
 //    需在 page.goto 之前呼叫（page.addInitScript 只影響之後的載入）
-async function freezeNow(iso) {
-  await page.addInitScript((t) => {
+async function freezeNow(targetPage, iso) {
+  await targetPage.addInitScript((t) => {
     const Real = Date;
     class FakeDate extends Real {
       constructor(...a) { if (a.length) { super(...a); } else { super(t); } }
@@ -25,7 +25,7 @@ async function freezeNow(iso) {
     window.Date = FakeDate;
   }, iso);
 }
-await freezeNow('2026-01-05T08:15:00'); // 週一 08:15：在 08:10-08:20 播音時段內
+await freezeNow(page, '2026-01-05T08:15:00'); // 週一 08:15：在 08:10-08:20 播音時段內
 
 // 1. 指示點數量 = 清單長度（目前 13 則）
 const dots = page.locator('#dots button');
@@ -83,8 +83,30 @@ assert.equal(await video.evaluate(el => el.paused), false, '續播後影片應�
 
 // 鍵盤左右鍵切換
 await page.locator('body').press('ArrowRight');
-assert.match(await page.locator('#cur-idx').textContent(), /^0[1-9]|^1[01]$/);
+assert.match(await page.locator('#cur-idx').textContent(), /^(0[1-9]|1[0-3])$/);
 
 assert.deepEqual(errors, []);
+
+// 4. 特殊日期額外靜音（2026-12-23 / 2026-12-24）：
+//    點第 2 則（影片）後，volume 滑桿的 disabled 即等於 scheduleMuted
+async function scheduleMutedAt(iso) {
+  const p = await browser.newPage();
+  await freezeNow(p, iso);
+  await p.goto(BASE);
+  await p.locator('#dots button').nth(1).click();
+  return await p.locator('#volume').evaluate(el => el.disabled);
+}
+const specialCases = [
+  ['2026-12-23T09:10:00', true,  '12/23 上午原播音時段 → 靜音'],
+  ['2026-12-23T12:20:00', false, '12/23 中午 12:15-12:30 → 可播'],
+  ['2026-12-23T14:50:00', true,  '12/23 下午原播音時段 → 靜音'],
+  ['2026-12-24T10:00:00', true,  '12/24 11:45 前 → 靜音'],
+  ['2026-12-24T11:52:00', false, '12/24 11:50-11:55 → 可播'],
+  ['2026-12-24T12:20:00', false, '12/24 12:15-12:30 → 可播'],
+  ['2026-12-25T09:10:00', false, '12/25 一般日 → 可播']
+];
+for (const [iso, expected, label] of specialCases) {
+  assert.equal(await scheduleMutedAt(iso), expected, label);
+}
 await browser.close();
 console.log('ALL OK');

@@ -431,6 +431,17 @@
   };
 
   /* ────────────────────────────────────────────────
+     特殊日期額外靜音（只影響聲音，不影響 NIGHT_DIM；只列指定年份，跨年需更新）
+     - key：'YYYY-MM-DD'（訪客裝置本地日期）
+     - playRanges：當日只允許這些時段有聲；仍須落在 AUDIO_SCHEDULE.playRanges 內（取交集）
+     - muteRanges：當日額外靜音時段（可跨夜）；優先於同日 playRanges 與 AUDIO_SCHEDULE
+     ──────────────────────────────────────────────── */
+  const SPECIAL_DATES = {
+    '2026-12-23': { playRanges: ['12:00-13:00'] }, // 考試日：僅中午可出聲（∩ 原時間表 → 12:15-12:30）
+    '2026-12-24': { muteRanges: ['00:00-11:45'] }  // 11:45 前額外靜音；11:45 後依原時間表
+  };
+
+  /* ────────────────────────────────────────────────
      夜間自動調暗（全頁半透明黑遮罩，模擬降低亮度；非硬體背光）
      - ranges：調暗時段（HH:MM-HH:MM，可跨夜）；預設與夜間靜音時段相同
      - opacity：遮罩不透明度 0~1（0.35 ≈ 調暗 35%）；ranges 空陣列或 opacity<=0 = 關閉
@@ -516,6 +527,12 @@
     });
   }
 
+  function localDateKey(d) {
+    return d.getFullYear() + '-' +
+      String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0');
+  }
+
   function computeScheduleMuted() {
     const now = new Date();
     if ((AUDIO_SCHEDULE.muteDays || []).includes(now.getDay())) return true;
@@ -523,6 +540,13 @@
     if (inRanges(AUDIO_SCHEDULE.muteRanges, nowMin)) return true;
     if (AUDIO_SCHEDULE.playRanges.length &&
         !inRanges(AUDIO_SCHEDULE.playRanges, nowMin)) return true;
+    // 特殊日期：只能額外收緊、不能開放原時間表以外的時段
+    const special = SPECIAL_DATES[localDateKey(now)];
+    if (special) {
+      if (inRanges(special.muteRanges || [], nowMin)) return true;
+      if (special.playRanges && special.playRanges.length &&
+          !inRanges(special.playRanges, nowMin)) return true;
+    }
     return false;
   }
 
