@@ -397,10 +397,11 @@
 <script>
 (() => {
   /* ────────────────────────────────────────────────
-     輪播清單：圖片固定 5 秒；影片自動偵測長度、播放完畢才換
+     輪播清單：圖片固定 5 秒（與影片相關的宣導圖片 1 秒）；影片自動偵測長度、播放完畢才換
      新增項目只要往陣列裡加一行；video 的 duration 會自動量測
      ──────────────────────────────────────────────── */
-  const IMAGE_MS = 5000;           // 圖片停留時間
+  const IMAGE_MS = 5000;           // 圖片停留時間（純宣導圖片）
+  const PROMO_IMAGE_MS = 1000;     // 與影片相關的宣導圖片（宣導圖片系列）停留時間
   const VIDEO_VOLUME = 0.5;        // 影片預設音量（0 ~ 1）
   const READY_TIMEOUT_MS = 12000;  // 等媒體就緒（圖片載入+解碼／影片第一幀）的最長時間
                                    // 超時仍沒就緒就跳過該則，過程中不顯示破圖或空白（見 showSlide）
@@ -459,11 +460,11 @@
     { type: 'video', src: 'video/counseling_counterattack.mp4?v=abcfd765', alt: '重生之我在輔導室靠做好事逆襲', poster: 'pic/counseling_counterattack_poster.webp?v=8fda2b93' },
     { type: 'image', src: 'pic/1stjh.webp?v=85665bd2', alt: '福科校園', duration: IMAGE_MS },
     { type: 'video', src: 'video/WAWA.mp4?v=c77a3186', alt: '宣導影片 WAWA', poster: 'pic/WAWA_poster.webp?v=635c206d' },
-    { type: 'image', src: 'pic/115IRR2.webp?v=204cf01d', alt: '宣導圖片 115IRR2', duration: IMAGE_MS },
+    { type: 'image', src: 'pic/115IRR2.webp?v=204cf01d', alt: '宣導圖片 115IRR2', duration: PROMO_IMAGE_MS },
     { type: 'video', src: 'video/MeowLuckyCat.mp4?v=04ce4da6', alt: '宣導影片 MeowLuckyCat', poster: 'pic/MeowLuckyCat_poster.webp?v=5dd90925' },
-    { type: 'image', src: 'pic/1160122.webp?v=60b74f8c', alt: '宣導圖片 1160122', duration: IMAGE_MS },
+    { type: 'image', src: 'pic/1160122.webp?v=60b74f8c', alt: '宣導圖片 1160122', duration: PROMO_IMAGE_MS },
     { type: 'video', src: 'video/RingSong8.mp4?v=7ef53ddb', alt: '宣導影片 RingSong8', poster: 'pic/RingSong8_poster.webp?v=2d2b0c7a' },
-    { type: 'image', src: 'pic/LuckyCat.webp?v=8a012557', alt: '宣導圖片 LuckyCat', duration: IMAGE_MS },
+    { type: 'image', src: 'pic/LuckyCat.webp?v=8a012557', alt: '宣導圖片 LuckyCat', duration: PROMO_IMAGE_MS },
     { type: 'video', src: 'video/WinChristNew.mp4?v=65bc4230', alt: '宣導影片 WinChristNew', poster: 'pic/WinChristNew_poster.webp?v=fe717b79' },
     { type: 'image', src: 'pic/AUSTRIALIA.webp?v=8dfdd219', alt: '2027 前進澳洲！臺中市立福科國民中學 澳洲昆士蘭教育部國際菁英學生入班學習體驗營', duration: IMAGE_MS },
     { type: 'video', src: 'video/MeowExchangeGift.mp4?v=a4a0761d', alt: '宣導影片 MeowExchangeGift', poster: 'pic/MeowExchangeGift_poster.webp?v=7a849303' }
