@@ -33,8 +33,8 @@ description: 製作單檔 HTML 公告輪播網頁（圖片＋影片、自動循�
 | 英文小標 | `FUKE GUIDANCE OFFICE` | 可留空或由使用者提供 |
 | 標語 | 「一個可以安心說話的地方。…」 | 由使用者提供，允許兩行 `<br>` |
 | `PLAYLIST` | 13 則（6 圖 7 影） | 由使用者提供檔案與順序；圖片可選 `duration`；影片建議 `poster` |
-| 圖片停留時間 `IMAGE_MS` | `5000` | 可調 |
-| 影片預設音量 `VIDEO_VOLUME` | `0.5` | 0～1 |
+| 圖片停留時間 `IMAGE_MS` | `4000` | 可調 |
+| 影片預設音量 `VIDEO_VOLUME` | `0.6` | 0～1 |
 | `AUDIO_SCHEDULE.playRanges` | 10 段校園時段（末段 16:40-16:50） | 由使用者提供；空陣列＝不限制 |
 | `AUDIO_SCHEDULE.muteRanges` | `['16:50-08:00']` | 夜間靜音時段（16:50 後至隔日 08:00）；優先於 `playRanges` |
 | `AUDIO_SCHEDULE.muteDays` | `[0, 6]` | 週末全日靜音（0=週日、6=週六） |
